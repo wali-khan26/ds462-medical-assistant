@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+# third-party documents are downloaded at runtime, not redistributed
+data/raw/
+phase2_rag/artifacts/ablation/
+# large intermediate files
+phase1_transformers/outputs/*/model.pt
+phase3_peft/outputs/*/checkpoints/

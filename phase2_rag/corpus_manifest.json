@@ -1,0 +1,126 @@
+{
+  "description": "Track 3 corpus: public WHO fact sheets (patient-education level). Doc numbers follow list order. Add PDFs (WHO/CDC/NIH leaflets) by appending entries with type 'pdf' or by dropping files into data/raw/ and listing them here with a 'file' field instead of 'url'.",
+  "documents": [
+    {
+      "doc_num": 1,
+      "slug": "who_diabetes",
+      "title": "Diabetes",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/diabetes"
+    },
+    {
+      "doc_num": 2,
+      "slug": "who_hypertension",
+      "title": "Hypertension",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/hypertension"
+    },
+    {
+      "doc_num": 3,
+      "slug": "who_dengue",
+      "title": "Dengue and severe dengue",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/dengue-and-severe-dengue"
+    },
+    {
+      "doc_num": 4,
+      "slug": "who_malaria",
+      "title": "Malaria",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/malaria"
+    },
+    {
+      "doc_num": 5,
+      "slug": "who_tuberculosis",
+      "title": "Tuberculosis",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/tuberculosis"
+    },
+    {
+      "doc_num": 6,
+      "slug": "who_hepatitis_b",
+      "title": "Hepatitis B",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/hepatitis-b"
+    },
+    {
+      "doc_num": 7,
+      "slug": "who_measles",
+      "title": "Measles",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/measles"
+    },
+    {
+      "doc_num": 8,
+      "slug": "who_cholera",
+      "title": "Cholera",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/cholera"
+    },
+    {
+      "doc_num": 9,
+      "slug": "who_typhoid",
+      "title": "Typhoid",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/typhoid"
+    },
+    {
+      "doc_num": 10,
+      "slug": "who_rabies",
+      "title": "Rabies",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/rabies"
+    },
+    {
+      "doc_num": 11,
+      "slug": "who_physical_activity",
+      "title": "Physical activity",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/physical-activity"
+    },
+    {
+      "doc_num": 12,
+      "slug": "who_healthy_diet",
+      "title": "Healthy diet",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/healthy-diet"
+    },
+    {
+      "doc_num": 13,
+      "slug": "who_influenza",
+      "title": "Influenza (seasonal)",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/influenza-(seasonal)"
+    },
+    {
+      "doc_num": 14,
+      "slug": "who_diarrhoea",
+      "title": "Diarrhoeal disease",
+      "publisher": "WHO",
+      "type": "html",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/diarrhoeal-disease"
+    },
+    {
+      "doc_num": 15,
+      "slug": "cdc_handwashing_poster",
+      "title": "CDC handwashing poster",
+      "publisher": "CDC",
+      "type": "pdf",
+      "url": "https://www.cdc.gov/handwashing/pdf/handwashing-poster.pdf",
+      "optional": true
+    }
+  ]
+}

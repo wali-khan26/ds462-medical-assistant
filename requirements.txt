@@ -1,0 +1,24 @@
+# Core
+torch>=2.1
+numpy
+matplotlib
+# Phase 1 data
+datasets>=2.19
+# Phase 2 RAG
+transformers>=4.46
+accelerate>=0.34
+sentence-transformers>=3.0
+faiss-cpu>=1.8
+rank-bm25>=0.2.2
+pymupdf>=1.24
+beautifulsoup4>=4.12
+lxml>=5.0
+requests
+rouge-score>=0.1.2
+bert-score>=0.3.13
+# Phase 3 PEFT (GPU)
+peft>=0.13
+bitsandbytes>=0.43
+# Demo + tests
+gradio>=4.40
+pytest
