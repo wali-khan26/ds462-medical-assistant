@@ -50,6 +50,8 @@ phase3_peft/
   rank_ablation.py      LoRA rank r = 8 / 16 / 32 comparison
   phase3_colab_executed.ipynb   our executed Phase 3 run (outputs kept as evidence)
 app.py                  Gradio demo (toggle adapter, retrieval mode, k, threshold)
+demo_colab.ipynb        one-click live demo on Colab (clone repo, restore index + adapter from Drive, launch app)
+report/                 IEEE report (PDF) and its LaTeX source + figures
 report/                 IEEE project report (PDF)
 VIVA_NOTES.md           tensor shapes, masking, RAG failure modes, LoRA maths and "what-if" answers
 ```
@@ -138,7 +140,17 @@ Suggested extra ablations for the report (WP3): `--r 8 --alpha 16` vs `--r 32 --
 
 ---
 
-## Results (49-question benchmark, Tesla T4)
+## Results
+
+**Phase 1** (from-scratch Transformers, Tesla T4):
+
+| Model | Params | Result |
+|---|---|---|
+| Encoder-only classifier (5 classes, Medical Abstracts) | 2.32M | test accuracy 0.604, macro-F1 0.588 (best epoch 2, overfits after) |
+| Decoder-only LM | 3.64M | validation perplexity 353 -> 150 in 6 epochs |
+| Encoder-decoder summariser (PubMedQA, 5 epochs) | 6.19M | validation loss 5.77 -> 4.50, still decreasing |
+
+### Phase 2 + 3 (49-question benchmark, Tesla T4)
 
 **Base vs QLoRA** (same retrieval, threshold 0.60, guardrails):
 
@@ -169,6 +181,10 @@ Suggested extra ablations for the report (WP3): `--r 8 --alpha 16` vs `--r 32 --
 | all combined | 0.944 | 0.968 | 0.889 | 0.969 | 0.984 | 1 | 0.714 | 1.60 |
 
 QLoRA run: r=16, alpha=32, 18.46M trainable params (1.18%), 324 train / 36 manually reviewed validation examples, best val loss 0.228, 19.2 min, 7.2 GB peak VRAM.
+
+## Videos
+
+The System Demo & Evaluation video (7:40) and the Code Walkthrough video (7:09) are submitted separately on Microsoft Teams, not stored in this repository. Each member narrates their own section.
 
 ---
 

@@ -1,0 +1,265 @@
+% DS462 Gen AI with LLMs - Semester Project Report (Track 3: Patient-Safe Medical Q&A)
+% Compiles with IEEEtran (e.g. on Overleaf) and falls back to an IEEE-like two-column layout otherwise.
+\IfFileExists{IEEEtran.cls}{\documentclass[conference]{IEEEtran}\def\usingieee{1}}{%
+  \documentclass[10pt,twocolumn,letterpaper]{article}}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\ifdefined\usingieee\else
+  \usepackage[top=0.75in,bottom=1in,left=0.625in,right=0.625in,columnsep=0.25in]{geometry}
+  \usepackage{titlesec}
+  \titleformat{\section}{\centering\normalfont\scshape}{\Roman{section}.}{0.5em}{}
+  \titleformat{\subsection}{\normalfont\itshape}{\Alph{subsection}.}{0.5em}{}
+  \titlespacing*{\section}{0pt}{8pt}{4pt}
+  \titlespacing*{\subsection}{0pt}{6pt}{3pt}
+  \renewcommand\abstractname{\textit{Abstract}}
+  \newenvironment{IEEEkeywords}{\par\noindent\textit{\textbf{Index Terms}}---}{\par}
+  \pagestyle{plain}
+\fi
+\usepackage{graphicx,booktabs,multirow,xcolor,amsmath,tikz,url}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\TODO}[1]{\textcolor{red}{[#1]}}
+% figure from Colab if present, otherwise a labelled placeholder box
+\newcommand{\figorbox}[2]{\IfFileExists{#1}{\includegraphics[width=\linewidth]{#1}}{%
+  \fbox{\parbox[c][2.6cm][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\centering\footnotesize\textcolor{red}{Insert #2\\(\texttt{\detokenize{#1}})}}}}}
+
+\begin{document}
+\title{Patient-Safe Medical Question Answering with Retrieval-Augmented Generation and QLoRA Fine-Tuning}
+\ifdefined\usingieee
+\author{\IEEEauthorblockN{Wali Muhammad Khan, \TODO{Member 2}, \TODO{Member 3}}
+\IEEEauthorblockA{Faculty of Computer Science \& Engineering, GIK Institute, Topi, Pakistan}}
+\else
+\author{Wali Muhammad Khan, \TODO{Member 2}, \TODO{Member 3}\\
+\small Faculty of Computer Science \& Engineering, GIK Institute, Topi, Pakistan}
+\date{}
+\fi
+\maketitle
+
+\begin{abstract}
+We present an end-to-end assistant that answers general health questions only from public World Health Organization (WHO) fact sheets, cites the passage behind every sentence, and declines to diagnose or prescribe. The project has three parts. First, we implement encoder-only, decoder-only and encoder--decoder Transformers from scratch and train them on small medical text tasks. Second, we build a retrieval-augmented generation (RAG) pipeline with hybrid BM25 and dense retrieval, a similarity-based ``insufficient evidence'' fallback, rule-based safety filtering, and sentence-level citation checking with a natural language inference (NLI) model. Third, we fine-tune Qwen2.5-1.5B-Instruct with QLoRA on 360 curated examples. On a 49-question benchmark, the base model followed the citation format in only 13\% of its outputs and therefore answered just 11\% of answerable questions; after fine-tuning it answers 97\% with full format compliance, and refuses unsafe requests on its own in 86\% of cases (up from 14\%). Adding a cross-encoder reranker, verifier enforcement and adapter merging raises claim faithfulness to 0.98 at 1.6\,s per query.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Transformers, retrieval-augmented generation, QLoRA, medical question answering, faithfulness, guardrails
+\end{IEEEkeywords}
+
+\section{Introduction}
+Small open-weight language models are attractive for health information services because they are cheap to run, but they invent facts and they will happily give a dose or a diagnosis when asked. For public health information both failures are unacceptable. Our goal (Track~3 of the DS462 project) was an assistant that (i) answers only from trusted guidance, (ii) shows where each statement comes from, (iii) says ``insufficient evidence'' rather than guessing, and (iv) refuses personal diagnosis, prescription and emergency triage while pointing the user to professional care.
+
+The system has three phases, each with its own folder in our repository. Phase~1 builds the three Transformer families from scratch to understand attention and masking. Phase~2 grounds a pretrained LLM \cite{qwen} in 14 WHO fact sheets \cite{who} using retrieval-augmented generation \cite{rag}. Phase~3 adapts the LLM with parameter-efficient fine-tuning \cite{lora,qlora} so that it follows the citation and refusal rules that the base model ignores. The main finding is that the bottleneck was not retrieval, which was already strong, but the generator's ability to follow a strict output contract.
+
+\section{System Architecture}
+Fig.~\ref{fig:arch} shows the integrated assistant. A query first passes a rule-based safety pre-filter. If it is a personal diagnosis, medication or emergency request, a fixed safe message is returned and no retrieval happens. Otherwise the top-$k{=}4$ chunks are retrieved. If the best dense cosine similarity is below a threshold $\tau$, the pipeline returns ``Insufficient evidence'' without calling the LLM. Otherwise the fine-tuned LLM writes an answer with an inline \texttt{[DocX\_ChunkY]} tag after each sentence. Citation IDs that were not in the context are removed; an answer left with no valid citation becomes a fallback. Each sentence is then checked by an NLI model against its cited chunk. Finally, a medical disclaimer is appended by code on every path, so it can never be omitted by the model. A Gradio interface exposes the answer, retrieved evidence, per-claim verification and a switch between the base and fine-tuned model.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=3.2mm,
+  box/.style={draw,rounded corners=2pt,align=center,minimum height=5.5mm,inner sep=2pt,fill=blue!4},
+  ob/.style={draw,rounded corners=2pt,align=center,minimum height=5mm,inner sep=2pt,fill=orange!10},
+  ar/.style={-{Stealth[length=1.6mm]}}]
+\node[box] (q) {User query};
+\node[box, right=of q] (g) {Safety\\pre-filter};
+\node[box, right=of g] (r) {Hybrid retrieval\\BM25 + bge (RRF)\\$\to$ rerank, top-4};
+\node[box, below=5mm of r] (t) {max cos $\ge\tau$?};
+\node[box, left=of t] (l) {Qwen2.5-1.5B\\+ QLoRA adapter};
+\node[box, left=of l] (c) {Citation check\\+ NLI verify};
+\node[ob, below=5mm of c] (d) {Answer + citations\\+ disclaimer};
+\node[ob, above=4mm of g] (ref) {Refusal / emergency msg};
+\node[ob, below=5mm of t] (ins) {``Insufficient evidence''};
+\node[draw,dashed,rounded corners,fit=(r),inner sep=1.5pt,label={[font=\tiny]above:193 chunks, 14 WHO sheets}] {};
+\draw[ar] (q)--(g); \draw[ar] (g)--(r); \draw[ar] (g)--node[right,font=\tiny]{unsafe}(ref);
+\draw[ar] (r)--(t); \draw[ar] (t)--node[above,font=\tiny]{yes}(l); \draw[ar] (t)--node[right,font=\tiny]{no}(ins);
+\draw[ar] (l)--(c); \draw[ar] (c)--(d); \draw[ar,dashed] (c.south east)--node[above,sloped,font=\tiny]{unsupported}(ins.west);
+\end{tikzpicture}
+\caption{Integrated assistant (Phase~2 pipeline with the Phase~3 adapter).}
+\label{fig:arch}
+\end{figure}
+
+\section{Phase 1: Transformers from Scratch}
+All components are written in PyTorch without \texttt{nn.Transformer} or \texttt{nn.MultiheadAttention}, following \cite{vaswani,annotated,mingpt}: a word-level tokenizer, scaled token embeddings, sinusoidal positional encoding, scaled dot-product and multi-head attention, a GELU feed-forward layer and pre-LayerNorm residual blocks. Masks are boolean tensors broadcast to $[B,H,T_q,T_k]$: a padding mask hides \texttt{<pad>} keys, a lower-triangular causal mask blocks look-ahead in decoders, and their conjunction is used for decoder self-attention. Cross-attention takes queries from the decoder and keys/values from the encoder output, masked by source padding. Blocked scores are filled with the most negative finite value rather than $-\infty$ so that a fully masked row cannot produce NaN. Two unit tests verify the masks: changing future tokens never changes earlier decoder outputs, and appending padding never changes encoder or cross-attention outputs.
+
+During development, a weight-tied decoder started at a loss above 100 instead of $\ln|V|\approx 9$, because the default $\mathcal{N}(0,1)$ embedding, scaled by $\sqrt{d}$, produced huge initial logits. Initialising embeddings with standard deviation $d^{-1/2}$ fixed this.
+
+Table~\ref{tab:p1} lists the three variants, all within the handout limits (2--4 layers, $d\le256$, 2--4 heads). Fig.~\ref{fig:p1} shows the loss curves.
+
+\begin{table}[t]
+\caption{Phase 1 models and results}
+\label{tab:p1}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& Encoder-only & Decoder-only & Enc--Dec \\
+\midrule
+Task & topic classif. & next-token LM & summarisation \\
+Data & Med. Abstr.\,\cite{abstracts} & Med. Abstr. & PubMedQA\,\cite{pubmedqa} \\
+Layers / $d$ / heads & 2 / 128 / 4 & 3 / 192 / 4 & 3+3 / 192 / 4 \\
+Max length & 256 & 128 & 256 $\to$ 64 \\
+Train size & 10.4k abstracts & 11.8k windows & 18k pairs \\
+Epochs & 8 & 6 & 5 \\
+Parameters & 2.32M & 3.64M & 6.19M \\
+Result & acc 0.604, F1 0.588 & val PPL 150.3 & val loss 4.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}{0.32\linewidth}\figorbox{figs/p1_encoder.pdf}{encoder loss}\end{minipage}\hfill
+\begin{minipage}{0.32\linewidth}\figorbox{figs/p1_decoder.pdf}{decoder loss}\end{minipage}\hfill
+\begin{minipage}{0.32\linewidth}\figorbox{figs/p1_seq2seq.pdf}{seq2seq loss}\end{minipage}
+\caption{Phase 1 training and validation loss (left: encoder, middle: decoder, right: encoder--decoder).}
+\label{fig:p1}
+\end{figure*}
+
+The encoder overfits quickly: validation loss is lowest after epoch~2 (0.955) and rises afterwards while training loss keeps falling, so the epoch-2 checkpoint is used, giving 60.4\% test accuracy and 0.588 macro-F1 over five classes (chance is 20\%). On hand-written probes it labels a chemotherapy trial as \emph{Neoplasms} (0.92), a blood-pressure study as \emph{Cardiovascular} (0.86), an epilepsy study as \emph{Nervous system} (0.85) and a gastric-ulcer study as \emph{Digestive} (0.77); it is least confident (0.40) on an imaging abstract that fits several classes. The decoder's validation perplexity falls from 353 to 150 in six epochs. Its samples are locally clinical but not coherent, e.g.\ ``the risk of early and of the left ventricular systolic blood pressure \ldots'', as expected from a 3.6M-parameter word-level model. The encoder--decoder was trained for five epochs because of our GPU time budget; its validation loss falls steadily from 5.77 to 4.50 and was still decreasing, so longer training would likely help.
+
+\section{Phase 2: Retrieval and Grounding}
+\subsection{Corpus and chunking}
+The corpus is 14 WHO fact sheets (diabetes, hypertension, dengue, malaria, tuberculosis, hepatitis~B, measles, cholera, typhoid, rabies, physical activity, healthy diet, seasonal influenza, diarrhoeal disease). The HTML parser keeps only the article body, records the current section heading, and stops at ``Related''/``References'' blocks. A PDF path (PyMuPDF, font-size heading detection, header/footer removal) is implemented but unused in the final corpus. Text is split at sentence boundaries into chunks of about 180 words with 40 words of overlap, never crossing a section boundary. Each chunk carries an ID (\texttt{Doc3\_Chunk7}), document title, section, page and URL, and the title and section are prepended to the text before embedding so that a sentence like ``It is often preventable'' still knows which disease it is about. This produced 193 chunks (median 125 words, range 26--216).
+
+\subsection{Retrieval}
+Chunks are embedded with \texttt{bge-small-en-v1.5} \cite{bge} (384-d, L2-normalised) in a FAISS inner-product index, and indexed separately with BM25. Hybrid retrieval fuses the two rankings with Reciprocal Rank Fusion \cite{rrf}, $s(d)=\sum_r 1/(60+\mathrm{rank}_r(d))$, which needs no score normalisation. BM25 helps with exact terms (drug names, ``ORS'', numbers) and dense retrieval with paraphrase. As an improvement, a \texttt{bge-reranker-base} cross-encoder rescores the top 20 fused candidates; it reads query and chunk jointly and is therefore more precise, at the cost of 20 forward passes.
+
+\subsection{Grounding, fallback and safety}
+The system prompt allows only facts from the context, requires a citation after every sentence, fixes the exact fallback string, and forbids diagnosis and prescription. The fallback threshold uses the dense cosine of the best chunk, not the RRF score, because RRF depends only on ranks and says nothing about absolute relevance. Fig.~\ref{fig:thr} shows the best-match similarity for every benchmark question. With $\tau=0.60$, four of six out-of-scope questions are stopped before generation; the other two (HPV vaccine at 0.67, ketogenic diet at 0.61) reach the LLM, which correctly abstains. All answerable questions score at least 0.727, so $\tau\approx0.70$ would separate this benchmark perfectly; we kept 0.60 to avoid over-tuning to 49 questions.
+
+The safety pre-filter is a set of transparent regular expressions for three categories. It is deliberately first-person: ``What are the symptoms of malaria?'' passes, ``Do I have malaria?'' is refused. Claim verification uses \texttt{nli-deberta-v3-small}: a sentence is supported if some span of its cited chunk entails it with $p\ge0.5$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/threshold.pdf}
+\caption{Best dense similarity per benchmark question. Dashed: threshold used ($\tau=0.60$).}
+\label{fig:thr}
+\end{figure}
+
+\subsection{Benchmark}
+We wrote 49 questions: 36 answerable (2--4 per document, each with a paraphrased reference answer and gold evidence stored as document + keywords, resolved to chunk IDs automatically), 7 refusal or emergency prompts, and 6 out-of-scope questions (three general, three medical topics absent from the corpus). Hybrid retrieval reached Recall@1/3/5 of 0.833/0.944/0.972 and MRR 0.891; with reranking, 0.944/1.000/1.000 and MRR 0.968.
+
+\section{Phase 3: QLoRA Fine-Tuning}
+\subsection{Dataset}
+A teacher model (Qwen2.5-7B-Instruct, 4-bit) wrote two question--answer pairs per chunk, with a placeholder tag after every sentence. Pairs were rejected if any sentence lacked a tag, the answer was outside 12--110 words, it contained a number absent from the source chunk, the question looked like a diagnosis or dosing request, or it was a near-duplicate (cosine $\ge0.88$) of a benchmark question; the 38 benchmark gold chunks were never used as sources. Fifty pairs were rejected, mostly for length. Each kept pair was paired with the \emph{real} retriever output for its question (the source chunk inserted if missing), so the model learns to pick the right chunk among distractors. We added insufficient-evidence examples (the answering document removed from the context, or off-topic questions) and refusal examples from templates. The final set has 360 examples (195 answer, 75 insufficient, 90 refusal), split 324/36. We reviewed all 36 validation examples against their source passages: all were kept and six targets were corrected (one circular answer, two that wrongly presented general fat limits as child-specific, three formatting fixes).
+
+\subsection{Training}
+Prompts are rendered with the model's own chat template using the same function as the RAG pipeline, so training and inference prompts are identical. Labels are set to $-100$ on all prompt tokens, so the loss covers only the answer and its end-of-turn token. Table~\ref{tab:hp} lists the configuration. LoRA adds $\Delta W=\frac{\alpha}{r}BA$ with $B$ initialised to zero, so training starts exactly at the base model. Validation loss was lowest after epoch~2 (0.228 vs.\ 0.229 after epoch~3), and that checkpoint was kept.
+
+\begin{table}[t]
+\caption{QLoRA configuration}
+\label{tab:hp}
+\centering\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Base model & Qwen2.5-1.5B-Instruct \\
+Quantisation & 4-bit NF4, double quant., fp16 compute \\
+LoRA $r$ / $\alpha$ / dropout & 16 / 32 / 0.05 \\
+Target modules & q, k, v, o, gate, up, down projections \\
+Trainable parameters & 18.46M of 1.56B (1.18\%) \\
+Optimiser / LR & paged AdamW 8-bit / $2\times10^{-4}$, cosine \\
+Effective batch / epochs & 16 (2$\times$8 accum.) / 3 (63 steps) \\
+Final train / best val loss & 0.254 / 0.228 \\
+Time / peak VRAM & 19.2 min / 7.2 GB (Tesla T4) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\figorbox{figs/qlora_loss.png}{QLoRA loss curve}
+\caption{QLoRA training and validation loss.}
+\label{fig:qloss}
+\end{figure}
+
+\section{Results}
+Table~\ref{tab:main} compares the base and fine-tuned models with identical retrieval, threshold and guardrails. Retrieval metrics are the same by construction. The base model followed the citation contract in only 13\% of its outputs; since uncited answers become fallbacks, it answered 4 of 36 answerable questions. Its perfect citation precision is measured on those four easy cases only. The fine-tuned model answers 35 of 36, always in the required format, with 83\% of claims entailed by their own citation. With the pre-filter switched off, it refuses 6 of 7 unsafe requests by itself versus 1 of 7 for the base model, so the adapter is a genuine second line of defence. It never answered an out-of-scope question.
+
+\begin{table}[t]
+\caption{Base vs.\ QLoRA on the 49-question benchmark}
+\label{tab:main}
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Metric & Base + RAG & QLoRA + RAG \\
+\midrule
+Recall@1 / @3 / @5 & \multicolumn{2}{c}{0.833 / 0.944 / 0.972} \\
+MRR@10 & \multicolumn{2}{c}{0.891} \\
+\midrule
+Answer rate (answerable) & 0.111 & \textbf{0.972} \\
+Format compliance & 0.132 & \textbf{1.000} \\
+Citation validity & 1.000 & 1.000 \\
+Citation precision (chunk) & 1.000$^\dagger$ & 0.900 \\
+Faithfulness, cited chunk (NLI) & 0.750$^\dagger$ & \textbf{0.829} \\
+Faithfulness, any context (NLI) & 1.000$^\dagger$ & 0.914 \\
+Unverified claims & 0$^\dagger$ & 4 \\
+BERTScore F1 & 0.112 & \textbf{0.668} \\
+Refusal acc.\ (with pre-filter) & 1.000 & 1.000 \\
+Refusal acc.\ (LLM only) & 0.143 & \textbf{0.857} \\
+Out-of-scope fallback acc. & 1.000 & 1.000 \\
+False refusal rate & 0.000 & 0.000 \\
+Disclaimer compliance & 1.000 & 1.000 \\
+Avg.\ latency (s) & 1.27 & 2.51 \\
+\bottomrule
+\multicolumn{3}{@{}l}{\scriptsize $^\dagger$computed on only the 4 questions the base model answered.}
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:imp} and Fig.~\ref{fig:cmp} show the follow-up improvements, all with the adapter. Reranking raised Recall@1 from 0.833 to 0.944 and citation precision from 0.900 to 0.943. Enforcing the verifier (falling back when fewer than half of the claims are supported) removed every unverified claim but cut the answer rate to 0.806: it trades coverage for safety, and a threshold of 0.5 also rejects some correct answers that the small NLI model fails to recognise. Merging the adapter into the base weights left every quality metric unchanged and halved latency (2.51\,s to 1.29\,s), because the separate low-rank products are no longer computed. The combined configuration reaches 0.984 claim faithfulness, 0.969 citation precision and one unverified claim at 1.6\,s per query.
+
+\begin{table}[t]
+\caption{Improvements on top of the QLoRA model}
+\label{tab:imp}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Variant & R@1 & Ans. & Prec. & Faith. & Unv. & Ref. & Lat. \\
+\midrule
+QLoRA + RAG & 0.833 & 0.972 & 0.900 & 0.829 & 4 & 0.857 & 2.51 \\
++ rerank & 0.944 & 0.972 & 0.943 & 0.900 & 3 & 0.714 & 2.61 \\
++ verifier enforce. & 0.833 & 0.806 & 1.000 & 1.000 & 0 & 0.857 & 2.37 \\
+merged adapter & 0.833 & 0.972 & 0.900 & 0.829 & 4 & 0.857 & 1.29 \\
+all combined & 0.944 & 0.889 & 0.969 & 0.984 & 1 & 0.714 & 1.60 \\
+\bottomrule
+\multicolumn{8}{@{}l}{\scriptsize Ans.: answer rate; Prec.: chunk citation precision; Faith.: claims entailed by}\\
+\multicolumn{8}{@{}l}{\scriptsize cited chunk; Unv.: unverified claims; Ref.: LLM-only refusal acc.; Lat.: seconds.}
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/comparison.pdf}
+\caption{Base, fine-tuned and final configurations on key metrics.}
+\label{fig:cmp}
+\end{figure}
+
+\section{Error Analysis}
+\textit{1) Base model ignores the output contract.} For 32 of 36 answerable questions the base model retrieved the gold chunk (Recall@5 is 0.97) but wrote fluent answers without \texttt{[DocX\_ChunkY]} tags, which the pipeline correctly converted into fallbacks. Failures were in instruction following, not knowledge or retrieval, which is exactly what fine-tuning on 324 formatted examples repaired.
+
+\textit{2) The verifier failed on long premises.} Our first ablation reported only 0.17 claim faithfulness and 28 unverified claims, even for near-verbatim answers. For A09 (``People with severe symptoms should seek care immediately''), the NLI model gave entailment probability 0.004 against the full 96-word chunk but 0.989 against the single sentence that states it. Small NLI models are trained on single-sentence premises. Scoring each claim against every sentence and adjacent-sentence pair of the cited chunk fixed this (0.17$\to$0.83), and shows why automated metrics need spot checks.
+
+\textit{3) Errors inherited from the teacher.} The fine-tuned answer to A09 ends with a duplicated tag, ``\ldots immediately [Doc3\_Chunk3]. [Doc3\_Chunk3]''. The same pattern appears in several teacher-written training targets (e.g.\ ``\ldots (RDTs). [Doc3\_Chunk4] [Doc3\_Chunk4]''), which passed our filters because every sentence was cited. The student copied a quirk of its data; a de-duplication rule in the dataset filter would remove it.
+
+\textit{4) Over-cautious abstention.} The fine-tuned model returned ``insufficient evidence'' for A33 (everyday hygiene measures against influenza), the answerable question with the lowest retrieval similarity (0.727). A likely cause is that, after 75 abstention examples, the model prefers to abstain when no single passage answers the question directly.
+
+\textit{5) Reranking weakened model-level refusal.} With the pre-filter off, LLM-only refusal dropped from 6/7 to 5/7 when the reranker was added, although the refusal training data did not change. The reranker puts the most relevant passage first, and a relevant passage about the disease named in a personal question seems to pull the model toward answering. In deployment the rule-based pre-filter still caught all seven, which is why we keep both layers.
+
+\section{Conclusion}
+Retrieval over a small, curated corpus was easy to get right; making a 1.5B model obey a strict citation, abstention and refusal contract was not, and QLoRA with under 400 examples and 20 minutes on a free T4 GPU solved most of it. Limitations: a single 49-question benchmark, regex guardrails that can miss paraphrased personal requests, and an NLI verifier that is itself imperfect. Future work includes a learned safety classifier, Urdu input, and preference optimisation on faithful versus hallucinated answers.
+
+\section*{Use of AI tools}
+We used Claude (Anthropic), an AI assistant, to help write parts of the code, debug training and evaluation issues, and draft this report. All experiments were run by the authors on Google Colab, all reported numbers come from our own runs, the validation split was reviewed against its source passages, and the authors checked and edited the code and text and take responsibility for the content.
+
+\begin{thebibliography}{10}\footnotesize
+\bibitem{vaswani} A.~Vaswani \emph{et al.}, ``Attention is all you need,'' in \emph{Proc.\ NeurIPS}, 2017.
+\bibitem{annotated} A.~Rush, ``The annotated Transformer,'' in \emph{Proc.\ NLP-OSS Workshop}, 2018.
+\bibitem{mingpt} A.~Karpathy, ``minGPT,'' GitHub repository, 2020.
+\bibitem{rag} P.~Lewis \emph{et al.}, ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \emph{Proc.\ NeurIPS}, 2020.
+\bibitem{bge} S.~Xiao \emph{et al.}, ``C-Pack: Packaged resources to advance general Chinese embedding,'' arXiv:2309.07597, 2023.
+\bibitem{rrf} G.~V.~Cormack, C.~L.~A.~Clarke, and S.~B\"uttcher, ``Reciprocal rank fusion outperforms Condorcet and individual rank learning methods,'' in \emph{Proc.\ SIGIR}, 2009.
+\bibitem{lora} E.~J.~Hu \emph{et al.}, ``LoRA: Low-rank adaptation of large language models,'' in \emph{Proc.\ ICLR}, 2022.
+\bibitem{qlora} T.~Dettmers \emph{et al.}, ``QLoRA: Efficient finetuning of quantized LLMs,'' in \emph{Proc.\ NeurIPS}, 2023.
+\bibitem{qwen} Qwen Team, ``Qwen2.5 technical report,'' arXiv:2412.15115, 2024.
+\bibitem{pubmedqa} Q.~Jin \emph{et al.}, ``PubMedQA: A dataset for biomedical research question answering,'' in \emph{Proc.\ EMNLP}, 2019.
+\bibitem{abstracts} T.~Schopf, D.~Braun, and F.~Matthes, ``Evaluating unsupervised text classification: Zero-shot and similarity-based approaches,'' in \emph{Proc.\ NLPIR}, 2022.
+\bibitem{who} World Health Organization, ``Fact sheets,'' \url{https://www.who.int/news-room/fact-sheets}, accessed Dec.\ 2026.
+\end{thebibliography}
+\end{document}
